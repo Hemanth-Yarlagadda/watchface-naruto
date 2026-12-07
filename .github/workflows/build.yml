@@ -1,0 +1,71 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # This name is the required check on main: renaming it also means updating
+  # the branch protection rule, so keep them in step.
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # Keep the ephemeral JDK/SDK out of the workspace; only this path is cached.
+      WATCHFACE_TOOLCHAIN: /tmp/watchface-toolchain
+
+    steps:
+      # This repository uses the SHA-256 object format, and checkout only learnt
+      # to `git init --object-format=sha256` in v6.0.3. Older versions init a
+      # SHA-1 repo and every fetch fails ("mismatched algorithms", or a merge ref
+      # reported as missing). Do not downgrade this action.
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow
+        run: python3 -m pip install --upgrade pillow
+
+      # The download is ~400 MB. Reuse it between runs; it is keyed on build.sh
+      # so a changed download URL or version starts from a clean toolchain.
+      - name: Cache build toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/watchface-toolchain/jdk
+            /tmp/watchface-toolchain/sdk
+            /tmp/watchface-toolchain/fonts
+            /tmp/watchface-toolchain/wff-validator.jar
+          key: watchface-toolchain-${{ runner.os }}-${{ hashFiles('build.sh') }}
+
+      - name: Build watch faces
+        run: ./build.sh
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: naruto-watch-faces
+          path: dist/*.apk
+          if-no-files-found: error
+
+      # Runs its own throwaway builds with hostile input, so it also exercises
+      # build.sh end to end rather than only the checked-in faces.
+      - name: Edge-case tests
+        run: python3 tests/edge_cases.py
+
+      - name: Upload previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: previews
+          path: art/*-preview.png
+          if-no-files-found: warn

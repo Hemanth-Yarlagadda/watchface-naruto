@@ -1,0 +1,83 @@
+<?xml version="1.0"?>
+<!--
+  Watch Face Format 2 (Wear OS 5 / API 34+): [WEATHER.*] expressions need v2.
+  __ACCENT__ is substituted per face by build.sh.
+-->
+<WatchFace width="450" height="450" clipShape="CIRCLE">
+  <Metadata key="CLOCK_TYPE" value="DIGITAL" />
+  <Metadata key="PREVIEW_TIME" value="10:08" />
+
+  <Scene backgroundColor="#000000">
+
+    <!-- Character art. Hidden in ambient mode to keep the ambient frame mostly black. -->
+    <PartImage x="0" y="0" width="450" height="450">
+      <Variant mode="AMBIENT" target="alpha" value="0" />
+      <Image resource="bg" />
+    </PartImage>
+
+    <DigitalClock x="0" y="0" width="450" height="450">
+      <!-- format only accepts time patterns (hh:mm:ss, h:mm, hh_10 ...).
+           hourFormat=12 pins a 12-hour clock; the pattern has no AM/PM token,
+           so the marker is a separate [AMPM_STRING] text below. -->
+      <TimeText format="hh:mm" hourFormat="12" align="CENTER"
+          x="0" y="278" width="450" height="86">
+        <Font family="SYNC_TO_DEVICE" size="62" weight="BOLD" slant="NORMAL" color="#FFFFFFFF" />
+      </TimeText>
+    </DigitalClock>
+
+    <!-- AM/PM marker, tucked to the right of the time -->
+    <PartText x="312" y="308" width="70" height="28">
+      <Variant mode="AMBIENT" target="alpha" value="0" />
+      <Text align="START">
+        <Font family="SYNC_TO_DEVICE" size="15" weight="NORMAL" slant="NORMAL" color="#CCFFFFFF">
+          <Template>%s<Parameter expression="[AMPM_STRING]" /></Template>
+        </Font>
+      </Text>
+    </PartText>
+
+    <!-- Date: TimeText's format is time-only, so the date is a Template. -->
+    <PartText x="0" y="362" width="450" height="34">
+      <Text align="CENTER">
+        <Font family="SYNC_TO_DEVICE" size="22" weight="NORMAL" slant="NORMAL" color="__ACCENT__">
+          <Template><![CDATA[%s %s %s]]>
+            <Parameter expression="[DAY_OF_WEEK_S]" />
+            <Parameter expression="[DAY]" />
+            <Parameter expression="[MONTH_S]" />
+          </Template>
+        </Font>
+      </Text>
+    </PartText>
+
+    <!-- Weather, bottom-left. Only drawn when the platform actually has weather
+         data (no location / provider = nothing, rather than a misleading 0).
+         Degree only: [WEATHER.TEMPERATURE] is already in the user's preferred
+         unit, so the value is shown without a C/F suffix. -->
+    <Condition>
+      <Expressions>
+        <Expression name="weather_available">[WEATHER.IS_AVAILABLE]</Expression>
+      </Expressions>
+      <Compare expression="weather_available">
+        <PartText x="116" y="394" width="104" height="32">
+          <Variant mode="AMBIENT" target="alpha" value="0" />
+          <Text align="START">
+            <Font family="SYNC_TO_DEVICE" size="20" weight="NORMAL" slant="NORMAL" color="#CCFFFFFF">
+              <Template><![CDATA[%s°]]><Parameter expression="[WEATHER.TEMPERATURE]" /></Template>
+            </Font>
+          </Text>
+        </PartText>
+      </Compare>
+    </Condition>
+
+    <!-- Steps, bottom-right (the bottom row inside the 450px circle is ~220px
+         wide, so weather and steps share it rather than stacking). -->
+    <PartText x="226" y="394" width="100" height="32">
+      <Variant mode="AMBIENT" target="alpha" value="0" />
+      <Text align="END">
+        <Font family="SYNC_TO_DEVICE" size="20" weight="NORMAL" slant="NORMAL" color="#B3FFFFFF">
+          <Template>%s steps<Parameter expression="[STEP_COUNT]" /></Template>
+        </Font>
+      </Text>
+    </PartText>
+
+  </Scene>
+</WatchFace>
