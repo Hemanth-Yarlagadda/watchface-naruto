@@ -16,6 +16,7 @@ producing a wrong or broken APK is reported as SILENT, not PASS.
 
 Usage: python3 tests/edge_cases.py [--keep]
 """
+import hashlib
 import os
 import shutil
 import subprocess
@@ -29,8 +30,6 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = Path("/tmp/wf-edge")
 FIX = WORK / "fixtures"
 TC = os.environ.get("WATCHFACE_TOOLCHAIN", "/tmp/watchface-toolchain")
-
-CLEAN = ("No traceback", "traceback")
 
 
 def make_fixtures():
@@ -233,6 +232,48 @@ CASES = [
 ]
 
 
+def run_keystore_reuse():
+    """Build twice in one copy: the second run must sign with the same key.
+
+    A changed certificate would make ``adb install -r`` of a rebuilt face fail
+    on a watch that already has it, so losing/replacing the key is a real bug.
+    """
+    name = "31_keystore_reused"
+    d = WORK / "cases" / name
+    shutil.rmtree(d, ignore_errors=True)
+    (d / "art" / "source").mkdir(parents=True)
+    for item in ("app", "tools"):
+        shutil.copytree(ROOT / item, d / item)
+    shutil.copy2(ROOT / "build.sh", d / "build.sh")
+    shutil.copy2(FIX / "ok.jpg", d / "art" / "source" / "ok.jpg")
+    (d / "faces.txt").write_text("naruto|konoha|Konoha Orange|#FFFF7A18|ok.jpg\n")
+
+    ks = d / ".keystore" / "watchface.keystore"
+    env = {**os.environ, "WATCHFACE_TOOLCHAIN": TC}
+    digests, out, problems = [], "", []
+    start = time.time()
+    for attempt in (1, 2):
+        p = subprocess.run(["bash", "build.sh"], cwd=d, capture_output=True,
+                           text=True, timeout=300, env=env)
+        out += p.stdout + p.stderr
+        if p.returncode != 0:
+            problems.append(f"build {attempt} failed")
+            break
+        if not ks.exists():
+            problems.append(f"build {attempt} left no keystore")
+            break
+        digests.append(hashlib.sha256(ks.read_bytes()).hexdigest())
+
+    if len(digests) == 2 and digests[0] != digests[1]:
+        problems.append("second build replaced the signing key")
+
+    return dict(name=name, expect="ok", rc=0 if not problems else 1,
+                apks=1 if not problems else 0,
+                tb="yes" if "Traceback (most recent call last)" in out else "no",
+                verdict="PASS" if not problems else "FAIL",
+                msg="; ".join(problems), secs=time.time() - start)
+
+
 def prepare_fresh_toolchain():
     """A toolchain dir with everything except the keystore, to test key creation."""
     fresh = Path("/tmp/wf-edge/tc-fresh")
@@ -259,6 +300,10 @@ def main():
         sys.stdout.write(f"  running {case['name']} ...\n")
         sys.stdout.flush()
         results.append(run_case(case))
+
+    sys.stdout.write("  running 31_keystore_reused ...\n")
+    sys.stdout.flush()
+    results.append(run_keystore_reuse())
 
     print()
     print(f"{'case':<24}{'expect':<8}{'rc':<8}{'apks':<6}{'tb':<5}{'verdict':<9}note")

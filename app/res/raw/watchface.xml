@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Watch Face Format 1 (Wear OS 4 / API 33+).
+  Watch Face Format 2 (Wear OS 5 / API 34+): [WEATHER.*] expressions need v2.
   __ACCENT__ is substituted per face by build.sh.
 -->
 <WatchFace width="450" height="450" clipShape="CIRCLE">
@@ -48,10 +48,32 @@
       </Text>
     </PartText>
 
-    <PartText x="100" y="398" width="250" height="26">
+    <!-- Weather, bottom-left. Only drawn when the platform actually has weather
+         data (no location / provider = nothing, rather than a misleading 0).
+         Degree only: [WEATHER.TEMPERATURE] is already in the user's preferred
+         unit, so the value is shown without a C/F suffix. -->
+    <Condition>
+      <Expressions>
+        <Expression name="weather_available">[WEATHER.IS_AVAILABLE]</Expression>
+      </Expressions>
+      <Compare expression="weather_available">
+        <PartText x="116" y="394" width="104" height="32">
+          <Variant mode="AMBIENT" target="alpha" value="0" />
+          <Text align="START">
+            <Font family="SYNC_TO_DEVICE" size="20" weight="NORMAL" slant="NORMAL" color="#CCFFFFFF">
+              <Template><![CDATA[%s°]]><Parameter expression="[WEATHER.TEMPERATURE]" /></Template>
+            </Font>
+          </Text>
+        </PartText>
+      </Compare>
+    </Condition>
+
+    <!-- Steps, bottom-right (the bottom row inside the 450px circle is ~220px
+         wide, so weather and steps share it rather than stacking). -->
+    <PartText x="226" y="394" width="100" height="32">
       <Variant mode="AMBIENT" target="alpha" value="0" />
-      <Text align="CENTER">
-        <Font family="SYNC_TO_DEVICE" size="17" weight="NORMAL" slant="NORMAL" color="#B3FFFFFF">
+      <Text align="END">
+        <Font family="SYNC_TO_DEVICE" size="20" weight="NORMAL" slant="NORMAL" color="#B3FFFFFF">
           <Template>%s steps<Parameter expression="[STEP_COUNT]" /></Template>
         </Font>
       </Text>

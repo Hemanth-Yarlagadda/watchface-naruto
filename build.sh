@@ -20,9 +20,35 @@ FONTS="$TC/fonts"
 OUT="$ROOT/build"
 DIST="$ROOT/dist"
 ART="$ROOT/art/source"
+# The signing key lives with the project (git-ignored), not in the throwaway
+# toolchain: macOS can clear /tmp, and losing the key means installed faces can
+# no longer be updated in place.
+KEYSTORE="${WATCHFACE_KEYSTORE:-$ROOT/.keystore/watchface.keystore}"
+# Official WFF v2 schema validator. Point WATCHFACE_VALIDATOR at a local copy to
+# skip the download; there is no way to skip validation silently.
+VALIDATOR="${WATCHFACE_VALIDATOR:-$TC/wff-validator.jar}"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# The portable toolchain is downloaded per host OS. CI runs Linux x64; a Mac
+# checkout uses the mac builds so the same script works on both.
+case "$(uname -s)" in
+  Darwin)
+    JDK_OS=mac
+    case "$(uname -m)" in
+      arm64) JDK_ARCH=aarch64 ;;
+      *)     JDK_ARCH=x64 ;;
+    esac
+    CLT_ZIP=commandlinetools-mac-11076708_latest.zip
+    ;;
+  Linux)
+    JDK_OS=linux
+    JDK_ARCH=x64
+    CLT_ZIP=commandlinetools-linux-11076708_latest.zip
+    ;;
+  *) die "unsupported operating system: $(uname -s)" ;;
+esac
 
 # Labels go into res/values/strings.xml as text, so & < > must become entities.
 # sed is used because in ${var//pat/repl} bash expands & in the replacement to
@@ -33,11 +59,17 @@ xml_escape() {
 
 bootstrap() {
   mkdir -p "$TC"
+  # macOS JDK archives keep the runtime under Contents/Home. Flatten it so the
+  # rest of this script can assume $JDK/bin/java on every platform.
+  if [ -d "$JDK/Contents/Home" ] && [ ! -x "$JDK/bin/java" ]; then
+    mv "$JDK/Contents/Home"/* "$JDK"/
+    [ -x "$JDK/bin/java" ] && rm -rf "$JDK/Contents"
+  fi
   if [ ! -x "$JDK/bin/java" ]; then
     log "Downloading portable JDK 17"
     mkdir -p "$JDK"
     curl -fsSL -o "$TC/jdk.tgz" \
-      "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
+      "https://api.adoptium.net/v3/binary/latest/17/ga/$JDK_OS/$JDK_ARCH/jdk/hotspot/normal/eclipse"
     tar xzf "$TC/jdk.tgz" -C "$JDK" --strip-components=1
     rm -f "$TC/jdk.tgz"
   fi
@@ -48,7 +80,7 @@ bootstrap() {
     log "Installing Android SDK build-tools 34 + platform 34"
     mkdir -p "$TC/clt" "$SDK"
     curl -fsSL -o "$TC/clt.zip" \
-      "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+      "https://dl.google.com/android/repository/$CLT_ZIP"
     unzip -q -o "$TC/clt.zip" -d "$TC/clt"
     rm -f "$TC/clt.zip"
     ( yes | "$TC/clt/cmdline-tools/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null 2>&1 ) || true
@@ -68,9 +100,18 @@ bootstrap() {
 }
 
 ensure_keystore() {
-  local ks="$TC/watchface.keystore"
+  local ks="$KEYSTORE"
+  # Older builds generated the key inside the toolchain. Adopt it once instead of
+  # generating a new one, otherwise the rebuilt APKs would carry a different
+  # certificate and refuse to update the faces already on the watch.
+  if [ ! -f "$ks" ] && [ -f "$TC/watchface.keystore" ]; then
+    mkdir -p "$(dirname "$ks")"
+    cp "$TC/watchface.keystore" "$ks"
+    log "Adopted the existing signing key from $TC/watchface.keystore"
+  fi
   if [ ! -f "$ks" ]; then
     log "Creating a personal signing key at $ks"
+    mkdir -p "$(dirname "$ks")"
     keytool -genkeypair -keystore "$ks" -alias watchface -keyalg RSA -keysize 2048 \
       -validity 10000 -storepass android -keypass android \
       -dname "CN=Naruto Watch Face, OU=Personal, O=Personal, C=US" >/dev/null
@@ -96,7 +137,9 @@ build_face() {
     <string name="watch_face_name">$label_xml</string>
 </resources>
 EOF
-  sed -i "s/__ACCENT__/$accent/g" "$work/res/raw/watchface.xml"
+  # GNU sed and BSD sed (macOS) disagree about -i, so write through a temp file.
+  sed "s/__ACCENT__/$accent/g" "$work/res/raw/watchface.xml" > "$work/watchface.xml.tmp"
+  mv "$work/watchface.xml.tmp" "$work/res/raw/watchface.xml"
   WATCHFACE_FONT_DIR="$FONTS" python3 "$ROOT/tools/make_assets.py" \
     "$ART/$src" "$work/res" "$accent" "$id" "$label" "$ROOT/art"
 
@@ -117,18 +160,23 @@ EOF
   "$BT/zipalign" -f -p 4 "$work/unsigned.apk" "$work/aligned.apk"
   mkdir -p "$DIST"
   "$BT/apksigner" sign \
-    --ks "$TC/watchface.keystore" --ks-key-alias watchface \
+    --ks "$KEYSTORE" --ks-key-alias watchface \
     --ks-pass pass:android --key-pass pass:android \
     --out "$DIST/naruto-$suffix.apk" "$work/aligned.apk"
 }
 
 validate() {
-  local v="$TC/wff-validator.jar"
+  local v="$VALIDATOR"
   if [ ! -f "$v" ]; then
+    log "Downloading the WFF v2 schema validator"
+    mkdir -p "$(dirname "$v")"
+    # Never continue without the check: APKs that only look fine are worse than
+    # a stopped build, so a failed download is an error, not a warning.
     curl -fsSL -o "$v" \
       "https://github.com/google/watchface/releases/download/release/wff-validator.jar" \
-      || { echo "    (validator unavailable, skipping schema check)"; return 0; }
+      || { rm -f "$v"; die "could not download the WFF v2 validator (put a local copy at $v or set WATCHFACE_VALIDATOR)"; }
   fi
+  [ -f "$v" ] || die "validator missing: $v"
   log "Validating built watch face XML against the WFF v2 schema"
   # The validator exits 0 even for an invalid file and reports failure as
   # "... is NOT valid ...", so the exit code is useless and matching the word
@@ -154,10 +202,15 @@ validate() {
 bootstrap
 ensure_keystore
 
+# Start from empty output dirs. Without this a face deleted from faces.txt keeps
+# shipping from dist/ (and stale APKs get installed on the watch), and a removed
+# package lingers in build/ for the validator to check.
+rm -rf "$OUT" "$DIST"
+mkdir -p "$OUT"
+
 # Faces are validated before anything is built, so one bad line names itself
 # instead of surfacing later as a broken APK. CRLF is stripped so a checkout on
 # Windows behaves the same as here.
-mkdir -p "$OUT"
 FACES_NORM="$OUT/faces.txt"
 tr -d '\r' < "$ROOT/faces.txt" > "$FACES_NORM"
 

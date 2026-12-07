@@ -7,7 +7,6 @@ For each face this writes:
   <art_dir>/preview.png          - the same mock-up, kept next to the source art
 """
 import os
-import re
 import sys
 from glob import glob
 
@@ -78,26 +77,41 @@ def build_bg(src_path):
     return Image.composite(Image.new("RGB", (SIZE, SIZE), (0, 0, 0)), art, fade)
 
 
+def accent_rgb(accent):
+    """#AARRGGBB (as used in the watch face XML) or #RRGGBB -> (r, g, b).
+
+    build.sh rejects a malformed colour before we are called; this only has to
+    fail readably if the script is run by hand.
+    """
+    digits = accent.lstrip("#")
+    if len(digits) not in (6, 8):
+        sys.exit(f"ERROR: bad accent colour '{accent}' (expected #RRGGBB or #AARRGGBB)")
+    try:
+        return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        sys.exit(f"ERROR: bad accent colour '{accent}' (expected #RRGGBB or #AARRGGBB)")
+
+
 def build_preview(bg, accent):
     """Approximation of the rendered face, for the system preview."""
     img = bg.copy()
     d = ImageDraw.Draw(img)
 
-    # Colours in faces.txt are #AARRGGBB (as used in the watch face XML); keep RGB only.
-    hexpart = accent.lstrip("#")[-6:]
-    accent_rgb = tuple(int(hexpart[i:i + 2], 16) for i in (0, 2, 4))
-
     bold, regular = find_font(True), find_font(False)
     f_time = ImageFont.truetype(bold, 62) if bold else ImageFont.load_default()
     f_date = ImageFont.truetype(regular, 22) if regular else ImageFont.load_default()
-    f_steps = ImageFont.truetype(regular, 17) if regular else ImageFont.load_default()
+    # Bottom row: 20 px, same as app/res/raw/watchface.xml.
+    f_small = ImageFont.truetype(regular, 20) if regular else ImageFont.load_default()
     f_ampm = ImageFont.truetype(regular, 15) if regular else ImageFont.load_default()
 
     # Matches the coordinates in app/res/raw/watchface.xml.
     d.text((SIZE / 2, 278 + 43), "10:08", font=f_time, fill=(255, 255, 255), anchor="mm")
     d.text((312, 308 + 14), "PM", font=f_ampm, fill=(204, 204, 204), anchor="lm")
-    d.text((SIZE / 2, 362 + 17), "Mon 8 Dec", font=f_date, fill=accent_rgb, anchor="mm")
-    d.text((SIZE / 2, 398 + 13), "8,432 steps", font=f_steps, fill=(179, 179, 179), anchor="mm")
+    d.text((SIZE / 2, 362 + 17), "Mon 8 Dec", font=f_date, fill=accent_rgb(accent), anchor="mm")
+    # Steps sit bottom-right (x 226-326, right-aligned). The weather on the left
+    # of the same row is only drawn when the watch has weather data, so the
+    # preview leaves it out instead of showing a number that cannot exist yet.
+    d.text((326, 394 + 16), "8,432 steps", font=f_small, fill=(179, 179, 179), anchor="rm")
 
     mask = Image.new("L", (SIZE, SIZE), 0)
     ImageDraw.Draw(mask).ellipse((0, 0, SIZE - 1, SIZE - 1), fill=255)
@@ -110,8 +124,6 @@ def main():
     if len(sys.argv) != 7:
         sys.exit("usage: make_assets.py <source.jpg> <out_res_dir> <accent #RRGGBB> <id> <label> <art_dir>")
     src, out_dir, accent, face_id, _label, art_dir = sys.argv[1:7]
-    if not re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", accent):
-        sys.exit(f"ERROR: bad accent colour '{accent}' (expected #RRGGBB or #AARRGGBB)")
     drawable = os.path.join(out_dir, "drawable")
     os.makedirs(drawable, exist_ok=True)
 
