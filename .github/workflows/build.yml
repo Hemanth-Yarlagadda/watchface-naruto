@@ -22,13 +22,11 @@ jobs:
       WATCHFACE_TOOLCHAIN: /tmp/watchface-toolchain
 
     steps:
-      # Fetch the PR's branch rather than the pull/N/merge ref: this repository's
-      # runners refuse to fetch that merge commit by SHA ("couldn't find remote
-      # ref <sha>"), which failed every run. Required checks are strict, so the
-      # branch under test is always up to date with main.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      # This repository uses the SHA-256 object format, and checkout only learnt
+      # to `git init --object-format=sha256` in v6.0.3. Older versions init a
+      # SHA-1 repo and every fetch fails ("mismatched algorithms", or a merge ref
+      # reported as missing). Do not downgrade this action.
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v5
         with:
