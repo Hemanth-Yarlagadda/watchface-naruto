@@ -1,0 +1,6 @@
+# id | suffix for applicationId | label shown in the watch face picker | accent colour | source image
+naruto|konoha|Konoha Orange|#FFFF7A18|naruto.jpg
+sasuke|chidori|Chidori|#FF7C4DFF|sasuke.jpg
+sharingan|sharingan|Sharingan|#FFFF2B2B|sharingan.jpg
+akatsuki|akatsuki|Akatsuki|#FFE03A3A|akatsuki.jpg
+itachi|tsukuyomi|Tsukuyomi|#FFFF3B4E|itachi.jpg
