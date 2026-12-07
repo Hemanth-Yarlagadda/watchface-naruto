@@ -22,7 +22,13 @@ jobs:
       WATCHFACE_TOOLCHAIN: /tmp/watchface-toolchain
 
     steps:
+      # Fetch the PR's branch rather than the pull/N/merge ref: this repository's
+      # runners refuse to fetch that merge commit by SHA ("couldn't find remote
+      # ref <sha>"), which failed every run. Required checks are strict, so the
+      # branch under test is always up to date with main.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
 
       - uses: actions/setup-python@v5
         with:
